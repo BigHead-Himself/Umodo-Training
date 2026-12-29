@@ -209,7 +209,7 @@ impl App for Training {
             ]);
         }
         cmds.push(Command::new("start", "Start training", "play", &["Ctrl+T"]).group("Training").about("With today's routine"));
-        cmds.push(Command::new("toggle-set", "Show or hide the set's clock", "timer", &[]).group("Training").about("A small window with the clock and the two buttons, over whatever app is in front"));
+        cmds.push(Command::new("toggle-set", "Show or hide the set's clock", "timer", &["CapsLock+B"]).everywhere().group("Training").about("A small window with the clock and the two buttons, over whatever app is in front"));
         cmds.extend(umodo_explore::commands(&["explore"]));
         cmds.push(Command::new("undo", "Take the last change back", "undo-2", &["Ctrl+Z"]).group("Edit"));
         let mut contexts = umodo_explore::contexts();
@@ -224,12 +224,13 @@ impl App for Training {
                 AreaKind::new("train", "Train", "timer", "What to look at while training")
                     .panel(Panel::at(Edge::Left).with(Division::new(230.0, &["routine"])))
                     .panel(Panel::at(Edge::Right).with(Division::new(280.0, &["set", "battery"]))),
-                AreaKind::new("set", "Set", "timer", "The clock and the two buttons").hidden().bare(),
+                AreaKind::new("set", "Set", "timer", "The clock and the two buttons").hidden().bare().sized(300.0, 230.0),
             ],
             sections,
             commands: cmds,
             contexts,
             tips: vec!["Space starts a set, and ends it. Then just type how many it were.".into(), "Forgot a button? Press the next one anyway: the missing moment is guessed from your last trainings.".into(), "Drag an exercise to another day to move it there.".into()],
+            awake: true,
             ..Manifest::new("training", "Training", "dumbbell", 5.0, "Exercise planning and logging")
         }
     }
@@ -276,7 +277,11 @@ impl App for Training {
 
     fn tick(&mut self, cx: &mut Cx) {
         self.m.items.keep(cx);
-        self.watch(cx);
+    }
+
+    fn beat(&mut self, cx: &mut Cx) -> Option<f64> {
+        self.m.items.keep(cx);
+        self.watch(cx)
     }
 
     fn view(&mut self, ui: &mut Ui, cx: &mut Cx, v: &View) {
@@ -330,7 +335,7 @@ impl App for Training {
             "toggle-set" => {
                 match self.kinds.iter().find(|k| k.1 == "set").map(|k| *k.0) {
                     Some(a) => cx.say(umodo_sdk::Say::Close(a)),
-                    None => cx.open("set", How::Window, None, Value::Null),
+                    None => cx.open("set", How::PopUp, None, Value::Null),
                 }
             }
             "press" => self.press(cx),

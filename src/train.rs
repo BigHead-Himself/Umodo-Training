@@ -43,6 +43,7 @@ impl Training {
     }
 
     pub fn keep_live(&self, cx: &mut Cx) {
+        cx.beat();
         let _ = cx.call("set", json!({"name": "live", "value": self.live}));
     }
 
@@ -230,19 +231,22 @@ impl Training {
         self.typed = Some((text, now));
     }
 
-    /// Sounds and messages while a pause runs out. Once per frame.
-    pub fn watch(&mut self, cx: &mut Cx) {
+    /// Sounds and messages while a pause runs out, and the contexts of the battery. When the next one is due.
+    pub fn watch(&mut self, cx: &mut Cx) -> Option<f64> {
         let now = self.clock(cx);
-        let Some(l) = &self.live else { return };
-        if let Some(t) = l.running {
+        let l = self.live.as_ref()?;
+        let mut next = None;
+        if l.running.is_some() {
             let name = l.todo.get(l.at).map_or(String::new(), |t| self.title(&t.exercise));
-            let _ = t;
             cx.context(&format!("training:set/{name}"));
         } else if let Some((from, long)) = l.pause {
-            let left = (from + long - now) / SECOND;
+            let end = from + long;
+            let left = (end - now) / SECOND;
             if left > 0 {
                 cx.context(&format!("training:pause/{left}"));
             }
+            // Once a second, a moment after the clock has changed.
+            next = (end > now - SECOND).then(|| (end - now).rem_euclid(SECOND) as f64 / SECOND as f64 + 0.02);
             if left <= 10 && left > 0 && !self.told.0 {
                 self.told.0 = true;
                 cx.toast("timer", "10 seconds left");
@@ -250,10 +254,11 @@ impl Training {
             if left <= 0 && !self.told.1 {
                 self.told = (true, true);
                 let _ = cx.call("sound", json!({"name": "done"}));
-                cx.toast("bell-ring", "The pause is over");
+                cx.remind("bell-ring", "The pause is over", "");
             }
         }
         cx.context(&format!("training:battery/{}", self.live.as_ref().map_or("", |l| &l.routine)));
+        next
     }
 
     // ---- What is seen.

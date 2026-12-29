@@ -1,7 +1,7 @@
 //! A training from its first set to its end, with a button that was forgotten, and a plan that is dragged around.
 
 use serde_json::{Value, json};
-use umodo_try::{World, rest, run, until};
+use umodo_try::{World, run, until};
 
 fn records(w: &World, kind: &str) -> Vec<Value> {
     let p = w.home.join("your-stuff/tracks/studio-pc/training").join(kind).join("2026-11.jsonl");
@@ -25,6 +25,11 @@ fn a_training() {
     std::thread::sleep(std::time::Duration::from_millis(1200));
     q.hot("Space");
     until(&mut q, "the pause is under way", |_| records(&w, "training.set").len() == before + 1);
+    // Every other program can know how much of the pause is left.
+    let left = || w.core.world.read().unwrap().said.iter().find_map(|c| c.strip_prefix("training:pause/").and_then(|n| n.parse::<i64>().ok()));
+    until(&mut q, "the pause is known everywhere", |_| left().is_some());
+    let first = left().unwrap();
+    until(&mut q, "it goes on", |_| left().is_some_and(|l| l < first));
     let s = records(&w, "training.set").pop().unwrap();
     assert_eq!((s["v"]["exercise"].as_str(), s["v"]["reps"].as_u64(), s["v"]["weight"].as_f64()), (Some("Bench press"), Some(10), Some(57.5)));
     assert!(s["d"].as_i64().unwrap() > 1_100_000 && s["d"].as_i64().unwrap() < 9_000_000, "{s}");
