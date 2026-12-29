@@ -13,19 +13,19 @@ name = "training"
 path = "src/main.rs"
 
 [dependencies]
-umodo-sdk = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "f14ddb0ebe6187386cb508ae5d066911db3c237d" }
-umodo-kit = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "f14ddb0ebe6187386cb508ae5d066911db3c237d" }
-umodo-explore = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "f14ddb0ebe6187386cb508ae5d066911db3c237d" }
-umodo-formats = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "f14ddb0ebe6187386cb508ae5d066911db3c237d" }
-metalcore = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "f14ddb0ebe6187386cb508ae5d066911db3c237d" }
-trakore = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "f14ddb0ebe6187386cb508ae5d066911db3c237d" }
+umodo-sdk = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "0fc08b93d865bab70e549d7dfc41e0fd98957d9b" }
+umodo-kit = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "0fc08b93d865bab70e549d7dfc41e0fd98957d9b" }
+umodo-explore = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "0fc08b93d865bab70e549d7dfc41e0fd98957d9b" }
+umodo-formats = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "0fc08b93d865bab70e549d7dfc41e0fd98957d9b" }
+metalcore = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "0fc08b93d865bab70e549d7dfc41e0fd98957d9b" }
+trakore = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "0fc08b93d865bab70e549d7dfc41e0fd98957d9b" }
 egui = "0.37"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 jiff = { version = "1.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-umodo-try = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "f14ddb0ebe6187386cb508ae5d066911db3c237d" }
+umodo-try = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "0fc08b93d865bab70e549d7dfc41e0fd98957d9b" }
 
 # As in Umodo-Core, so that both share what they build.
 [profile.dev]
