@@ -1,0 +1,38 @@
+# Compiles and tests every push on the systems that it wasn't tried on by hand yet.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push of the same branch ends the run of the older one.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    # A pull request from a branch of this repository was checked when it was pushed.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Libraries for windows, and a graphics card made of software
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -q -y libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo test --locked --no-fail-fast
