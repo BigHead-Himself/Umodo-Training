@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
-use trakore::{DAY, MINUTE, Rec, SECOND};
-use umodo_kit::{Items, Past, Thing};
+use umodo_formats::types::record::{DAY, MINUTE, Rec, SECOND};
 use umodo_sdk::Cx;
+use umodo_sdk::kit::{Items, Past, Thing, day_of};
 
 /// What a set should be like.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -290,7 +290,7 @@ impl Model {
         let now = cx.now();
         let days = self.days(regime).len().max(1);
         if self.by_weekday(regime) {
-            return umodo_kit::day_of(now.at, &now).weekday().to_monday_zero_offset() as usize % days;
+            return day_of(now.at, &now).weekday().to_monday_zero_offset() as usize % days;
         }
         let title = self.items.get(regime).map_or("", |r| r.title());
         self.batteries(cx).iter().rev().find(|b| b.regime == title && b.day.is_some()).and_then(|b| b.day).map_or(0, |d| (d + 1) % days)

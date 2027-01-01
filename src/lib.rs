@@ -7,17 +7,17 @@ pub mod train;
 
 use crate::model::{Model, Set, say_sets};
 use crate::train::Live;
-use egui::Ui;
-use metalcore::{Theme, th};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use trakore::SECOND;
-use umodo_explore::{Did, Explorer, Explores, InfoKind, Item, Kind, Listed, Saved, Shared, Shown};
 use umodo_formats::time::utc_text;
 use umodo_formats::types::info::ViewKind;
-use umodo_sdk::{App, Area, AreaKind, Command, Context, Cx, Division, Edge, How, Manifest, Panel, Run, Section, View};
+use umodo_formats::types::record::SECOND;
+use umodo_sdk::explore::{Did, Explorer, Explores, InfoKind, Item, Kind, Listed, Saved, Shared, Shown, hue_of};
+use umodo_sdk::run::{App, View};
+use umodo_sdk::ui::Ui;
+use umodo_sdk::{Area, AreaKind, Command, Context, Cx, Division, Edge, How, Manifest, Panel, Run, Section};
 
 pub struct Training {
     pub m: Model,
@@ -27,11 +27,9 @@ pub struct Training {
     /// Areas of training, by their kind.
     kinds: BTreeMap<Area, String>,
     pub live: Option<Live>,
-    pub theme: Theme,
     pub born: std::time::Instant,
     /// What the editor shows: the id of a thing, "session@…", "battery@…" or "<routine>#2".
     pub chosen: Option<String>,
-    pub first_day: usize,
     typed: Option<(String, std::time::Instant)>,
     told: (bool, bool),
     asked: i64,
@@ -88,21 +86,19 @@ pub fn app() -> Box<dyn App> {
     let shared = l.clone();
     Box::new(Training {
         m: Model::default(),
-        ex: Explores::new(&["explore"], move |_, shelf, pics| {
-            let mut e = Explorer::new(Box::new(shared.clone()), shelf, pics);
-            e.new = Some(("Start training".into(), "With today's routine".into()));
-            e.extra = vec![("schedule".into(), "Schedule".into(), "calendar-range".into()), ("muscles".into(), "Muscles".into(), "heart-pulse".into())];
-            e.nothing = ("Nothing yet".into(), "Every set you do shows up here.".into());
-            e
+        ex: Explores::new(&["explore"], seeks(), move |_| {
+            Explorer::new(&shared)
+                .nothing("Nothing yet", "Every set you do shows up here.")
+                .with_own("schedule", "Schedule", "calendar-range")
+                .with_own("muscles", "Muscles", "heart-pulse")
+                .with_new("Start training", "With today's routine")
         }),
         list: l,
         listed: u64::MAX,
         kinds: BTreeMap::new(),
         live: None,
-        theme: Theme::default(),
         born: std::time::Instant::now(),
         chosen: None,
-        first_day: 0,
         typed: None,
         told: (true, true),
         asked: 0,
@@ -117,9 +113,7 @@ impl Training {
 
     pub fn choose(&mut self, area: Area, id: &str) {
         self.chosen = Some(id.into());
-        if let Some(e) = self.ex.get(area) {
-            e.pick(id);
-        }
+        self.ex.pick(area, id);
     }
 
     fn fill(&mut self, cx: &Cx) {
@@ -159,7 +153,7 @@ impl Training {
         }
         for s in &sessions {
             let muscles = self.m.exercise(&s.exercise).map(|e| e.list("muscles")).unwrap_or_default();
-            l.push(Item::new("session", format!("session@{}", s.start()), &s.exercise, "history").hue(umodo_explore::views::hue_of(&s.exercise)).info("exercise", json!(s.exercise)).info("start", json!(utc_text(s.start()))).info("duration", json!((s.end() - s.start()) / SECOND)).info("sets", json!(s.sets.len())).info("reps", json!((s.reps() * 10.0).round() / 10.0)).info("weight", json!((s.weight() * 10.0).round() / 10.0)).info("pause", json!(s.pause().round())).info("tension", json!(s.tension().round())).info("each", json!(s.say())).info("volume", json!(s.volume().round())).info("muscles", json!(muscles)));
+            l.push(Item::new("session", format!("session@{}", s.start()), &s.exercise, "history").hue(hue_of(&s.exercise)).info("exercise", json!(s.exercise)).info("start", json!(utc_text(s.start()))).info("duration", json!((s.end() - s.start()) / SECOND)).info("sets", json!(s.sets.len())).info("reps", json!((s.reps() * 10.0).round() / 10.0)).info("weight", json!((s.weight() * 10.0).round() / 10.0)).info("pause", json!(s.pause().round())).info("tension", json!(s.tension().round())).info("each", json!(s.say())).info("volume", json!(s.volume().round())).info("muscles", json!(muscles)));
         }
         let sets = self.m.sets(cx);
         for b in self.m.batteries(cx) {
@@ -183,14 +177,13 @@ impl Training {
 
 impl App for Training {
     fn manifest(&self) -> Manifest {
-        let mut sections = umodo_explore::sections();
-        sections.extend([
+        let sections = vec![
             Section::new("editor", "Editor", "pencil", "Everything about the selected exercise, session or battery").fills(),
             Section::new("routine", "Routine", "list-checks", "The exercises of today, one after the other").fills(),
             Section::new("set", "Set", "timer", "The clock, and the two buttons"),
             Section::new("battery", "Battery", "layers", "This training as a whole"),
-        ]);
-        let mut explore = umodo_explore::area("explore", "Explore", "dumbbell", "Regimes, routines, exercises, and everything that was done", &[], &["editor"]).up();
+        ];
+        let mut explore = umodo_sdk::explore::area("explore", "Explore", "dumbbell", "Regimes, routines, exercises, and everything that was done", &[], &["editor"]).up();
         for p in explore.panels.iter_mut().filter(|p| p.edge == Edge::Left) {
             *p = std::mem::take(p).closed();
         }
@@ -210,14 +203,12 @@ impl App for Training {
         }
         cmds.push(Command::new("start", "Start training", "play", &["Ctrl+T"]).group("Training").about("With today's routine"));
         cmds.push(Command::new("toggle-set", "Show or hide the set's clock", "timer", &["CapsLock+B"]).everywhere().group("Training").about("A small window with the clock and the two buttons, over whatever app is in front"));
-        cmds.extend(umodo_explore::commands(&["explore"]));
         cmds.push(Command::new("undo", "Take the last change back", "undo-2", &["Ctrl+Z"]).group("Edit"));
-        let mut contexts = umodo_explore::contexts();
-        contexts.extend([
+        let contexts = vec![
             Context::new("training:battery", "A training is under way", "Its value is the routine"),
             Context::new("training:set", "A set is under way", "Its value is the exercise"),
             Context::new("training:pause", "The pause between two sets", "Its value is how many seconds are left"),
-        ]);
+        ];
         Manifest {
             areas: vec![
                 explore,
@@ -236,15 +227,7 @@ impl App for Training {
     }
 
     fn start(&mut self, cx: &mut Cx) {
-        let folder = cx.call("folder", json!({"of": "stuff"})).ok().and_then(|v| v.as_str().map(|s| std::path::Path::new(s).join("assets/seeks/training")));
-        self.ex.shelve(folder.as_deref(), seeks());
         self.event(cx, "settings", &Value::Null);
-        // Pauses run out without anybody touching anything.
-        let w = cx.waker.clone();
-        std::thread::spawn(move || loop {
-            std::thread::sleep(std::time::Duration::from_secs(1));
-            w.wake();
-        });
     }
 
     fn event(&mut self, cx: &mut Cx, name: &str, with: &Value) {
@@ -260,7 +243,7 @@ impl App for Training {
     fn open(&mut self, cx: &mut Cx, a: Area, kind: &str, state: &Value) {
         self.m.items.keep(cx);
         self.kinds.insert(a, kind.into());
-        self.ex.open(a, kind, state);
+        self.ex.open(cx, a, kind);
         if let Some(s) = state["thing"].as_str() {
             self.chosen = Some(s.into());
         }
@@ -269,10 +252,6 @@ impl App for Training {
     fn close(&mut self, _: &mut Cx, a: Area) {
         self.kinds.remove(&a);
         self.ex.close(a);
-    }
-
-    fn save(&self, a: Area) -> Value {
-        self.ex.save(a)
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -285,27 +264,26 @@ impl App for Training {
     }
 
     fn view(&mut self, ui: &mut Ui, cx: &mut Cx, v: &View) {
-        self.theme = (*th(ui)).clone();
         let a = v.area;
         match (self.kinds.get(&a).map(String::as_str), v.section()) {
             (Some("train"), "") => {
-                self.train_main(ui, cx, v.focus);
+                self.train_main(ui, cx);
                 self.ask_old(ui, cx);
             }
-            (Some("set"), "") => self.set_panel(ui, cx, v.focus),
+            (Some("set"), "") => self.set_panel(ui, cx, true),
             (Some("train"), "routine") => self.routine_panel(ui, cx),
             (Some("train"), "set") => self.set_panel(ui, cx, false),
             (Some("train"), "battery") => self.battery_panel(ui, cx),
             (_, "editor") => self.editor(ui, cx, a),
             _ => {
                 self.fill(cx);
-                if !self.ex.view(ui, cx, v) && v.is_main() {
-                    match self.ex.get(a).and_then(|e| e.custom.clone()).as_deref() {
+                if !self.ex.view(ui, v) && v.is_main() {
+                    match self.ex.own(a).as_deref() {
                         Some("muscles") => self.muscles_view(ui, cx),
                         _ => self.schedule(ui, cx, a),
                     }
                 }
-                for (area, d) in self.ex.did(cx) {
+                for (area, d) in self.ex.did() {
                     match d {
                         Did::Picked => if let Some(i) = self.ex.active(Some(area)) { self.chosen = Some(i.id.clone()) },
                         Did::Open(i, _) => {
@@ -352,7 +330,7 @@ impl App for Training {
                 let (Some(a), Some(k)) = (r.area.or(self.kinds.keys().next().copied()), r.args.get("kind").as_str().map(String::from)) else { return false };
                 self.new_thing(cx, a, &k);
             }
-            _ => return self.ex.run(cx, r),
+            _ => return false,
         }
         true
     }

@@ -2,26 +2,16 @@
 
 use crate::Training;
 use crate::model::{Battery, Session, Set, Target, Todo, clock, kg, obj, say_sets};
-use egui::Ui;
-use metalcore::{Btn, Field, Lane, LaneDid, Lanes, Metal, Slide, Span, Tags, pop, show, toggle};
 use serde_json::{Value, json};
-use trakore::{MINUTE, SECOND};
-use umodo_kit::rows::RowDid;
-use umodo_kit::{Cell, Rows, real, wall};
+use umodo_formats::types::record::{MINUTE, SECOND};
+use umodo_formats::words::{duration, hour, moment};
+use umodo_sdk::color::{Color, theme};
+use umodo_sdk::kit::{real, wall};
+use umodo_sdk::parts::kit::{Cell, Lane, LaneDid, Lanes, RowDid, Rows, Span};
+use umodo_sdk::parts::{Btn, Num, Slide, Tags, ends, later, pop, row, scroll_y, show, toggle};
+use umodo_sdk::emath::vec2;
+use umodo_sdk::ui::Ui;
 use umodo_sdk::{Area, Cx};
-
-/// A text that is written down once its field is left.
-fn later(ui: &mut Ui, id: &str, is: &str, f: impl FnOnce(&mut Ui, &mut String) -> metalcore::field::Typed) -> Option<String> {
-    let id = ui.scope_id().with(id);
-    let mut s = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| is.to_string());
-    let r = f(ui, &mut s);
-    if r.has_focus() {
-        ui.data_mut(|d| d.insert_temp(id, s));
-        return None;
-    }
-    ui.data_mut(|d| d.remove::<String>(id));
-    (s != is).then_some(s)
-}
 
 impl Training {
     pub fn new_thing(&mut self, cx: &mut Cx, area: Area, kind: &str) {
@@ -44,7 +34,7 @@ impl Training {
             return;
         };
         ui.push_id(id.clone(), |ui| {
-            metalcore::flow::scroll_y(ui, "editor", |ui| {
+            scroll_y(ui, "editor", |ui| {
                 if let Some(t) = id.strip_prefix("session@").and_then(|t| t.parse::<i64>().ok()) {
                     match self.m.sessions(cx).into_iter().find(|s| s.start() == t) {
                         Some(s) => self.session_editor(ui, cx, &s),
@@ -128,7 +118,7 @@ impl Training {
         let Some(e) = self.m.items.get(id).cloned() else { return };
         let w = ui.available_width();
         ui.push_id("exercise", |ui| {
-            if let Some(s) = later(ui, "title", e.title(), |ui, s| Field::new(s).faint("Name").wide(w).show(ui)) {
+            if let Some(s) = later(ui, "title", e.title(), |f| f.faint("Name").wide(w)) {
                 self.m.items.set(cx, id, "title", json!(s));
             }
             let old = e.title().to_string();
@@ -138,7 +128,7 @@ impl Training {
             if (Tags { faint: "The most used one first", known: &known, hue: Some(5.0) }).show(ui, &mut l) {
                 self.m.items.set(cx, id, "muscles", json!(l));
             }
-            metalcore::row(ui, |ui| {
+            row(ui, |ui| {
                 ui.faint("Load");
                 let mut v = e.number("load").unwrap_or(5.0) as f32;
                 let r = ui.add(Slide::new(&mut v, 1.0, 10.0).step(1.0).tip("How much it takes out of you, from 1 to 10"));
@@ -146,7 +136,7 @@ impl Training {
                     self.m.items.set(cx, id, "load", json!(v.round()));
                 }
             });
-            metalcore::row(ui, |ui| {
+            row(ui, |ui| {
                 ui.faint("Sides");
                 let mut n = usize::from(e.text("sides") == "turns");
                 if toggle::cycle(ui, &mut n, &[("columns-2", "Both at once", "One set for both"), ("arrow-left-right", "Taking turns", "Each side is a set of its own")]).clicked() {
@@ -165,7 +155,7 @@ impl Training {
             if let Some(l) = self.targets_table(ui, "targets", &self.m.targets(id)) {
                 self.m.items.put(cx, id, obj(json!({"targets": {"sets": l}})), "The sets are as before");
             }
-            if let Some(s) = later(ui, "notes", e.text("notes"), |ui, s| Field::new(s).faint("Notes").lines(3).wide(w).show(ui)) {
+            if let Some(s) = later(ui, "notes", e.text("notes"), |f| f.faint("Notes").lines(3).wide(w)) {
                 self.m.items.set(cx, id, "notes", json!(s));
             }
             // How it went lately.
@@ -173,7 +163,7 @@ impl Training {
             if l.len() > 1 {
                 ui.faint(&format!("{} sessions so far. What was moved in each:", l.len()));
                 let from = l.len().saturating_sub(40);
-                show::spark(ui, &l[from..], egui::vec2(w, 40.0), self.theme.c.accent);
+                show::spark(ui, &l[from..], vec2(w, 40.0), theme().c.accent);
             }
             self.gone_button(ui, cx, id);
         });
@@ -182,7 +172,7 @@ impl Training {
     fn routine_editor(&mut self, ui: &mut Ui, cx: &mut Cx, area: Area, id: &str) {
         let Some(r) = self.m.items.get(id).cloned() else { return };
         let w = ui.available_width();
-        if let Some(s) = later(ui, "title", r.title(), |ui, s| Field::new(s).faint("Name").wide(w).show(ui)) {
+        if let Some(s) = later(ui, "title", r.title(), |f| f.faint("Name").wide(w)) {
             self.m.items.set(cx, id, "title", json!(s));
         }
         let mut plan = self.m.plan(id);
@@ -190,7 +180,7 @@ impl Training {
         let did: std::cell::Cell<Option<(usize, i32)>> = Default::default();
         for (n, x) in plan.iter().enumerate() {
             let title = self.m.items.get(&x.exercise).map_or("Exercise".to_string(), |e| e.title().to_string());
-            metalcore::ends(ui, |ui| {
+            ui.push_id(n, |ui| ends(ui, |ui| {
                 if ui.add(Btn::new(title.as_str()).icon("dumbbell").flat().tip(say_sets(&self.m.sets_of(x)))).clicked() {
                     did.set(Some((n, 9)));
                 }
@@ -204,7 +194,7 @@ impl Training {
                 if n > 0 && ui.ico("arrow-up", "Earlier").clicked() {
                     did.set(Some((n, -1)));
                 }
-            });
+            }));
         }
         let b = ui.add(Btn::new("Add an exercise").icon("plus").arrow());
         let mut add = None;
@@ -232,16 +222,16 @@ impl Training {
     fn regime_editor(&mut self, ui: &mut Ui, cx: &mut Cx, id: &str) {
         let Some(r) = self.m.items.get(id).cloned() else { return };
         let w = ui.available_width();
-        if let Some(s) = later(ui, "title", r.title(), |ui, s| Field::new(s).faint("Name").wide(w).show(ui)) {
+        if let Some(s) = later(ui, "title", r.title(), |f| f.faint("Name").wide(w)) {
             self.m.items.set(cx, id, "title", json!(s));
         }
         let mut days = self.m.days(id);
         let weekday = self.m.by_weekday(id);
         let mut n = days.len() as f64;
         if !weekday {
-            metalcore::row(ui, |ui| {
+            row(ui, |ui| {
                 ui.faint("Days");
-                if ui.add(metalcore::Num::new(&mut n).step(1.0).range(1.0, 31.0).tip("How many there are before it begins again")).changed() {
+                if ui.add(Num::new(&mut n).step(1.0).range(1.0, 31.0).tip("How many there are before it begins again")).changed() {
                     days.resize(n as usize, String::new());
                     self.put_days(cx, id, &days, weekday);
                 }
@@ -253,17 +243,16 @@ impl Training {
 
     fn session_editor(&mut self, ui: &mut Ui, cx: &mut Cx, s: &Session) {
         let now = cx.now();
-        let t = self.theme.clone();
-        show::entry(ui, "dumbbell", &s.exercise, t.strong(), t.c.text_strong);
-        ui.faint(&metalcore::widgets::graph::moment(wall(s.start(), &now)));
+        ui.strong_ent("dumbbell", &s.exercise);
+        ui.faint(&moment(wall(s.start(), &now)));
         // One lane with its sets. Dragging their ends corrects the times.
         let (a, b) = (wall(s.start(), &now), wall(s.end(), &now));
         let pad = ((b - a) * 0.06).max(15.0 * SECOND as f64);
         let id = ui.scope_id().with("view");
         let mut view = ui.data(|d| d.get_temp::<(f64, f64)>(id)).unwrap_or((a - pad, b + pad));
-        let lane = Lane { spans: s.sets.iter().enumerate().map(|(n, x)| Span { id: n as u64 + 2, from: wall(x.t, &now), to: wall(x.end(), &now), text: x.reps.to_string(), color: t.hue(5.0), about: format!("{} × {} kg", x.reps, kg(x.weight)), faint: !x.guess.is_empty(), ..Default::default() }).collect(), high: t.row() * 1.5, ..Default::default() };
+        let lane = Lane { spans: s.sets.iter().enumerate().map(|(n, x)| Span { id: n as u64 + 2, from: wall(x.t, &now), to: wall(x.end(), &now), text: x.reps.to_string(), color: Color::hue(5.0), about: format!("{} × {} kg", x.reps, kg(x.weight)), faint: !x.guess.is_empty(), ..Default::default() }).collect(), high: 36.0, ..Default::default() };
         let lanes = [lane];
-        let done = Lanes::new("session", &lanes, &mut view, (a - 30.0 * MINUTE as f64, b + 30.0 * MINUTE as f64)).no_names().edit(0.0).long(t.row() * 1.5 + 26.0).show(ui);
+        let done = Lanes::new("session", &lanes, &mut view, (a - 30.0 * MINUTE as f64, b + 30.0 * MINUTE as f64)).no_names().edit(0.0).long(62.0).show(ui);
         ui.data_mut(|d| d.insert_temp(id, view));
         if let Some(LaneDid::Changed { id, from, to, .. }) = done.did
             && let Some(x) = s.sets.get(id as usize - 2)
@@ -275,7 +264,7 @@ impl Training {
                 self.chosen = Some(format!("session@{f}"));
             }
         }
-        let rows: Vec<Vec<String>> = s.sets.iter().enumerate().map(|(n, x)| vec![if x.side.is_empty() { (n + 1).to_string() } else { format!("{} {}", n / 2 + 1, x.side) }, metalcore::widgets::graph::hour(wall(x.t, &now), true), clock(x.d / SECOND), x.reps.to_string(), kg(x.weight)]).collect();
+        let rows: Vec<Vec<String>> = s.sets.iter().enumerate().map(|(n, x)| vec![if x.side.is_empty() { (n + 1).to_string() } else { format!("{} {}", n / 2 + 1, x.side) }, hour(wall(x.t, &now), true), clock(x.d / SECOND), x.reps.to_string(), kg(x.weight)]).collect();
         let cells = [Cell::new("Set", 48.0).says(), Cell::new("Start", 1.4).says(), Cell::new("Took", 1.0).says(), Cell::new("Reps", 1.0).number(), Cell::new("Weight", 1.0).number()];
         match (Rows { id: ui.scope_id().with("rows"), cells: &cells, total: Some(vec![String::new(), String::new(), clock(s.pause() as i64), format!("{:.1}", s.reps()), kg(s.weight())]), fits: &|_, _| vec![] }).show(ui, &rows) {
             Some(RowDid::Set(r, c, text)) => {
@@ -298,18 +287,18 @@ impl Training {
 
     fn battery_editor(&mut self, ui: &mut Ui, cx: &mut Cx, b: &Battery) {
         let now = cx.now();
-        let t = self.theme.clone();
-        show::entry(ui, "layers", if b.routine.is_empty() { "Training" } else { &b.routine }, t.strong(), t.c.text_strong);
-        ui.faint(&format!("{}, {}", metalcore::widgets::graph::moment(wall(b.t, &now)), metalcore::widgets::lanes::duration(b.d as f64)));
+        ui.strong_ent("layers", if b.routine.is_empty() { "Training" } else { &b.routine });
+        ui.faint(&format!("{}, {}", moment(wall(b.t, &now)), duration(b.d as f64)));
         let mut n = b.clone();
-        metalcore::row(ui, |ui| {
+        row(ui, |ui| {
             ui.faint("Body weight");
             let mut v = b.body.unwrap_or(0.0);
-            if ui.add(metalcore::Num::new(&mut v).step(0.1).range(0.0, 400.0).unit("kg")).changed() {
+            if ui.add(Num::new(&mut v).step(0.1).range(0.0, 400.0).unit("kg")).changed() {
                 n.body = (v > 0.0).then_some(v);
             }
         });
-        if let Some(s) = later(ui, "notes", &b.notes, |ui, s| Field::new(s).faint("Notes").lines(3).wide(ui.available_width()).show(ui)) {
+        let w = ui.available_width();
+        if let Some(s) = later(ui, "notes", &b.notes, |f| f.faint("Notes").lines(3).wide(w)) {
             n.notes = s;
         }
         if n != *b {

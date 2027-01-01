@@ -2,14 +2,19 @@
 
 use crate::Training;
 use crate::model::{Battery, Set, Target, Todo, clock, kg, say_sets};
-use egui::{Align2, Sense, Ui, pos2, vec2};
-use metalcore::{Btn, Field, Metal, Num, Pop, Tips, icons, pop, show};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use trakore::{MINUTE, SECOND};
-use umodo_kit::rows::RowDid;
-use umodo_kit::{Cell, Rows};
-use umodo_sdk::Cx;
+use umodo_formats::types::record::{DAY, MINUTE, SECOND};
+use umodo_formats::words::day::say;
+use umodo_formats::words::duration;
+use umodo_sdk::color::theme;
+use umodo_sdk::emath::{Align2, vec2};
+use umodo_sdk::kit::day_of;
+use umodo_sdk::node::Group;
+use umodo_sdk::parts::kit::{Cell, RowDid, Rows};
+use umodo_sdk::parts::{Btn, Field, Num, Pop, TimeBox, ends, later, pop, row, scroll_y, show};
+use umodo_sdk::ui::{Id, Sense, Ui};
+use umodo_sdk::{Cx, Load};
 
 /// A battery that is under way.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -76,7 +81,7 @@ impl Training {
             let same = id.is_some() && id == of_day;
             let todo = id.as_deref().map(|r| self.m.plan(r)).unwrap_or_default();
             let title = |id: &Option<String>| id.as_ref().and_then(|i| self.m.items.get(i)).map_or(String::new(), |r| r.title().to_string());
-            let body = self.m.past.list(cx, "body.weight", cx.now().at - 30 * trakore::DAY, cx.now().at + 1).last().and_then(|r| r.v.as_f64());
+            let body = self.m.past.list(cx, "body.weight", cx.now().at - 30 * DAY, cx.now().at + 1).last().and_then(|r| r.v.as_f64());
             self.live = Some(Live { start: self.clock(cx), routine: title(&id), regime: if same { title(&regime) } else { String::new() }, day: if same { day } else { None }, todo, body, ..Default::default() });
             self.keep_live(cx);
         }
@@ -208,17 +213,17 @@ impl Training {
         if let (Some(a), Some(b)) = (done.first(), done.last()) {
             let b = Battery { t: a.t, d: b.end() - a.t, routine: l.routine, regime: l.regime, day: l.day, body: l.body, notes: l.notes, ..Default::default() };
             self.m.past.add(cx, "training.battery", &b.rec());
-            cx.toast("party-popper", format!("{} sets in {}", done.len(), metalcore::widgets::lanes::duration(b.d as f64)));
+            cx.toast("party-popper", format!("{} sets in {}", done.len(), duration(b.d as f64)));
         }
         self.keep_live(cx);
     }
 
     /// Numbers that are typed while no field has the keys are the reps of the last set.
-    fn typed_reps(&mut self, ui: &Ui, cx: &mut Cx, focus: bool) {
-        if !focus || metalcore::is_writing(ui.ctx()) || self.live.as_ref().is_none_or(|l| l.running.is_some()) {
+    fn typed_reps(&mut self, ui: &Ui, cx: &mut Cx) {
+        if self.live.as_ref().is_none_or(|l| l.running.is_some()) {
             return;
         }
-        let digits: String = ui.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.clone()) } else { None }).collect::<String>()).chars().filter(|c| c.is_ascii_digit()).collect();
+        let digits: String = ('0'..='9').filter(|d| ui.typed(&d.to_string())).collect();
         if digits.is_empty() {
             return;
         }
@@ -263,8 +268,8 @@ impl Training {
 
     // ---- What is seen.
 
-    pub fn train_main(&mut self, ui: &mut Ui, cx: &mut Cx, focus: bool) {
-        self.typed_reps(ui, cx, focus);
+    pub fn train_main(&mut self, ui: &mut Ui, cx: &mut Cx) {
+        self.typed_reps(ui, cx);
         let Some(l) = self.live.clone() else {
             let regime = self.m.active();
             let day = regime.as_ref().map(|r| self.m.today(cx, r));
@@ -286,7 +291,7 @@ impl Training {
             });
             return;
         };
-        let t = self.theme.clone();
+        let t = theme();
         let Some(todo) = l.todo.get(l.at).cloned() else {
             show::nothing(ui, "dumbbell", "No exercise yet", "Add one under Routine, at the left.");
             return;
@@ -296,37 +301,27 @@ impl Training {
         let done: Vec<Set> = self.done(cx).into_iter().filter(|s| s.exercise == title).collect();
         let sessions = self.m.sessions(cx);
         let last = sessions.iter().rev().find(|s| s.exercise == title && s.end() < l.start);
-        metalcore::flow::scroll_y(ui, "train", |ui| {
+        scroll_y(ui, "train", |ui| {
             // On a phone, the clock and its buttons come first.
             if ui.available_width() < 470.0 {
                 ui.push_id("clock", |ui| self.set_panel(ui, cx, false));
                 ui.add_space(10.0);
             }
-            metalcore::row(ui, |ui| {
+            row(ui, |ui| {
                 if ui.available_width() > 520.0 {
                     let (r, _) = ui.allocate_exact_size(vec2(150.0, 104.0), Sense::hover());
-                    ui.painter().rect_filled(r, t.round(), t.c.raised);
-                    icons::paint(ui.painter(), r.center(), &icon, 52.0, t.c.accent_2_light);
+                    ui.painter().rect_filled(r, 8.0, t.c.raised);
+                    ui.painter().icon(r.center(), &icon, 52.0, t.c.accent_2_light);
                 }
                 ui.vertical(|ui| {
-                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.size.text * 2.1), Sense::hover());
-                    ui.painter().text(r.left_center(), Align2::LEFT_CENTER, &title, egui::FontId::new(t.size.text * 1.55, t.strong().family), t.c.text_strong);
+                    let wide = ui.available_width();
+                    let (r, _) = ui.allocate_exact_size(vec2(wide, 32.0), Sense::hover());
+                    ui.painter().text_in(r.left_center(), Align2::LEFT_CENTER, &title, t.strong().size(24.0), t.c.text_strong, wide);
                     let now = cx.now();
-                    ui.ent("history", &last.map_or("The first time".to_string(), |s| format!("Last time: {}, on {}", s.say(), metalcore::widgets::time::say(umodo_kit::day_of(s.start(), &now), umodo_kit::day_of(now.at, &now)))));
-                    let mut notes = self.m.items.get(&todo.exercise).map_or(String::new(), |e| e.text("notes").to_string());
-                    let id = ui.scope_id().with("notes");
-                    let was = notes.clone();
-                    if let Some(x) = ui.data(|d| d.get_temp::<String>(id)) {
-                        notes = x;
-                    }
-                    let r = Field::new(&mut notes).faint("Notes, which stay with the exercise").lines(2).wide(ui.available_width()).show(ui);
-                    if r.has_focus() {
-                        ui.data_mut(|d| d.insert_temp(id, notes));
-                    } else {
-                        ui.data_mut(|d| d.remove::<String>(id));
-                        if notes != was {
-                            self.m.items.set(cx, &todo.exercise, "notes", json!(notes));
-                        }
+                    ui.ent("history", &last.map_or("The first time".to_string(), |s| format!("Last time: {}, on {}", s.say(), say(day_of(s.start(), &now), day_of(now.at, &now)))));
+                    let notes = self.m.items.get(&todo.exercise).map_or(String::new(), |e| e.text("notes").to_string());
+                    if let Some(s) = later(ui, ("notes", &todo.exercise), &notes, |f| f.faint("Notes, which stay with the exercise").lines(2).wide(wide)) {
+                        self.m.items.set(cx, &todo.exercise, "notes", json!(s));
                     }
                 });
             });
@@ -351,7 +346,7 @@ impl Training {
             rows.push(vec![format!("{}{}", if turns { n / 2 + 1 } else { n + 1 }, side(s)), target(t), String::new(), String::new(), String::new(), String::new()]);
         }
         let cells = [Cell::new("Set", 76.0).says(), Cell::new("Target", 1.0).says(), Cell::new("Reps", 1.0).number(), Cell::new("Weight", 1.0).number(), Cell::new("Tension", 1.0).says(), Cell::new("Pause", 1.0).says()];
-        let id = egui::Id::unique(("sets", title));
+        let id = Id::new(("sets", title));
         match (Rows { id, cells: &cells, total: None, fits: &|_, _| vec![] }).show(ui, &rows) {
             Some(RowDid::Set(r, c, text)) => {
                 let v: Option<f64> = text.trim().replace(',', ".").parse().ok();
@@ -383,7 +378,7 @@ impl Training {
     }
 
     pub fn routine_panel(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let t = self.theme.clone();
+        let t = theme();
         let Some(l) = self.live.clone() else {
             ui.faint("The exercises of a training stand here.");
             return;
@@ -393,44 +388,29 @@ impl Training {
         let mut go = None;
         let mut order = None;
         let mut gone = None;
-        let mut rects = vec![];
         for (n, x) in l.todo.iter().enumerate() {
             let title = self.title(&x.exercise);
             let k = done.iter().filter(|s| s.exercise == title).count();
             let of = self.planned(x).len();
-            let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), t.row() * 1.15), Sense::click_and_drag());
-            rects.push(r);
-            let p = ui.painter();
-            if n == l.at || resp.hovered() {
-                p.rect_filled(r, t.round_small(), if n == l.at { t.c.raised_2 } else { t.c.row_hover });
-            }
             let (icon, c) = if k >= of && of > 0 { ("circle-check", t.c.accent) } else if k > 0 { ("circle-dot", t.c.support) } else { ("circle", t.c.muted) };
-            icons::paint(p, pos2(r.min.x + 12.0, r.center().y), icon, 14.0, c);
-            let q = egui::Rect::from_min_max(pos2(r.min.x + 25.0, r.min.y), pos2(r.max.x - 44.0, r.max.y));
-            metalcore::draw::put(p, q, metalcore::draw::line(ui, &title, t.font(), t.c.text, q.width()), t.c.text);
-            p.text(pos2(r.max.x - 6.0, r.center().y), Align2::RIGHT_CENTER, format!("{k} of {of}"), t.small(), t.c.text_2);
-            if resp.clicked() {
+            let r = ui.push_id(n, |ui| show::line(&title).icon(icon).ink(c).right(format!("{k} of {of}")).on(n == l.at).drag().high(28.0).show(ui)).inner;
+            if r.clicked() {
                 go = Some(n);
             }
-            if resp.dragged()
-                && let Some(m) = resp.interact_pointer_pos()
-            {
-                p.rect_stroke(r, t.round_small(), egui::Stroke::new(1.0, t.c.accent), egui::StrokeKind::Inside);
-                order = Some((n, m, resp.drag_stopped()));
+            r.carries(Load { kind: "training-todo".into(), icon: "dumbbell".into(), text: title.clone(), items: vec![n.to_string()], ..Default::default() });
+            if let Some(from) = r.takes(&["training-todo"]).and_then(|l| l.items.first()?.parse::<usize>().ok()) {
+                order = Some((from, n));
             }
-            if resp.drag_stopped() && let Some(m) = resp.interact_pointer_pos() {
-                order = Some((n, m, true));
-            }
-            let resp = resp.tip(&say_sets(&self.m.sets_of(x)));
-            pop::context_menu(&resp, |ui| {
+            let r = r.tip(say_sets(&self.m.sets_of(x)));
+            pop::context_menu(&r, |ui| {
                 if pop::menu_item(ui, "x", "Leave it out today", "").clicked() {
                     gone = Some(n);
                 }
             });
         }
-        if let Some((n, m, true)) = order
+        if let Some((n, to)) = order
             && let Some(live) = &mut self.live
-            && let Some(to) = rects.iter().position(|r| m.y < r.max.y).or(rects.len().checked_sub(1)).filter(|to| *to != n)
+            && n != to && n < live.todo.len()
         {
             let x = live.todo.remove(n);
             live.todo.insert(to, x);
@@ -460,7 +440,7 @@ impl Training {
     pub fn exercise_menu(&self, ui: &mut Ui, out: &mut Option<String>) {
         let mut l: Vec<(String, String)> = self.m.items.of("exercise").map(|e| (e.id.clone(), e.title().to_string())).collect();
         l.sort_by_key(|x| x.1.to_lowercase());
-        metalcore::flow::scroll_y(ui, "exercises", |ui| {
+        scroll_y(ui, "exercises", |ui| {
             for (id, t) in l {
                 if pop::menu_item(ui, "dumbbell", &t, "").clicked() {
                     *out = Some(id);
@@ -470,9 +450,12 @@ impl Training {
     }
 
     /// The circle, the two buttons, reps and weight.
-    pub fn set_panel(&mut self, ui: &mut Ui, cx: &mut Cx, focus: bool) {
-        self.typed_reps(ui, cx, focus);
-        let t = self.theme.clone();
+    /// `typed`: numbers that are written anywhere in this view are for the set that ended last.
+    pub fn set_panel(&mut self, ui: &mut Ui, cx: &mut Cx, typed: bool) {
+        if typed {
+            self.typed_reps(ui, cx);
+        }
+        let t = theme();
         let Some(l) = self.live.clone() else {
             ui.vertical_centered(|ui| {
                 ui.add_space(12.0);
@@ -488,40 +471,28 @@ impl Training {
         let done: Vec<Set> = self.done(cx).into_iter().filter(|s| s.exercise == title).collect();
         let plan = self.planned(&todo);
         let n = if l.running.is_some() || done.is_empty() { done.len() + 1 } else { done.len() };
-        metalcore::ends(ui, |ui| ui.strong_text(&title), |ui| { ui.faint(&format!("Set {} of {}", n.min(plan.len().max(1)), plan.len().max(n))); });
+        ends(ui, |ui| ui.strong_text(&title), |ui| { ui.faint(&format!("Set {} of {}", n.min(plan.len().max(1)), plan.len().max(n))); });
         let size = ui.available_width().min(190.0);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), size + 8.0), Sense::hover());
-        let c = r.center();
-        let (part, text, below, color) = if let Some(a) = l.running {
-            let s = (now - a) / SECOND;
+        // The core lets it go on.
+        let c = if let Some(a) = l.running {
             let usual = self.m.usual_tension(cx, &title, plan.get(done.len()).map_or(10, |p| p.0.reps));
-            (((now - a) as f32 / usual.max(1) as f32).min(1.0), clock(s), "Tension", t.c.support)
+            show::Clock::up((now - a) / 1000).ring(size, usual / 1000).says("Tension").color(t.c.support)
         } else if let Some((a, long)) = l.pause {
-            let left = a + long - now;
-            (1.0 - (left as f32 / long.max(1) as f32).clamp(0.0, 1.0), clock((left + SECOND - 1) / SECOND), if left > 0 { "Pause" } else { "The pause is over" }, if left < 0 { t.c.danger } else if left < 10 * SECOND { t.c.star } else { t.c.accent })
+            show::Clock::left((a + long - now) / 1000).ring(size, long / 1000).says("Pause").over("The pause is over").color(t.c.accent).soon(10_000, t.c.star)
         } else {
-            (0.0, if done.len() >= plan.len() && !plan.is_empty() { "Done".into() } else { "Ready".to_string() }, "", t.c.muted)
+            show::Clock::at(0).ring(size, 0).text(if done.len() >= plan.len() && !plan.is_empty() { "Done" } else { "Ready" }).color(t.c.muted)
         };
-        let o = size / 2.0;
-        show::slice(ui, c, o * 0.86, o, 0.0, 1.0, t.c.raised);
-        if part > 0.002 {
-            show::slice(ui, c, o * 0.86, o, -0.25, part - 0.25, color);
-        }
-        ui.painter().text(c, Align2::CENTER_CENTER, text, egui::FontId::new(size * 0.21, t.strong().family), t.c.text_strong);
-        ui.painter().text(c + vec2(0.0, size * 0.17), Align2::CENTER_CENTER, below, t.small(), t.c.text_2);
-        if l.running.is_some() || l.pause.is_some() {
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-        }
-        ui.add_space(4.0);
+        ui.vertical_centered(|ui| c.show(ui));
+        ui.add_space(8.0);
         let half = (ui.available_width() - 6.0) / 2.0;
-        metalcore::row(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+        ui.group(Group::default().how("row"), |ui| {
+            ui.gap(6.0, 4.0);
             let run = l.running.is_some();
-            let a = Btn::new("Start").icon("play").wide(half).high(t.row() * 1.7).tip("Start the set (Space)");
+            let a = Btn::new("Start").icon("play").wide(half).high(40.0).tip("Start the set (Space)");
             if ui.add(if run { a } else { a.main() }).clicked() {
                 self.press_start(cx);
             }
-            let b = Btn::new("End").icon("square").wide(half).high(t.row() * 1.7).tip("End the set and start the pause (Space)");
+            let b = Btn::new("End").icon("square").wide(half).high(40.0).tip("End the set and start the pause (Space)");
             if ui.add(if run { b.main() } else { b }).clicked() {
                 self.press_end(cx);
             }
@@ -531,7 +502,7 @@ impl Training {
         let mut reps = last.as_ref().map_or(plan.get(done.len()).map_or(10, |p| p.0.reps), |s| s.reps) as f64;
         let mut weight = l.weight.or(last.as_ref().map(|s| s.weight)).or(done.last().map(|s| s.weight)).or(plan.first().map(|p| p.0.weight)).unwrap_or(0.0);
         let was = (reps, weight);
-        metalcore::row(ui, |ui| {
+        row(ui, |ui| {
             ui.faint("Reps");
             ui.only_if(last.is_some(), |ui| ui.add(Num::new(&mut reps).step(1.0).range(0.0, 999.0).tip(if last.is_some() { "Of the set that just ended. You can also just type the number" } else { "Once the set has ended" })));
             ui.faint("Weight");
@@ -549,9 +520,9 @@ impl Training {
         if let Some(s) = last.filter(|s| !s.guess.is_empty()) {
             let start = s.guess.iter().any(|g| g == "t");
             ui.ent("circle-help", &if start { format!("Its start is a guess: {} before the end", clock(s.d / SECOND)) } else { format!("Its end is a guess: {} after the start", clock(s.d / SECOND)) });
-            metalcore::row(ui, |ui| {
+            row(ui, |ui| {
                 let mut ms = s.d / 1000;
-                if metalcore::TimeBox::new(&mut ms).duration().seconds().tip("How long it took").show(ui).changed() {
+                if TimeBox::new(&mut ms).duration().seconds().tip("How long it took").show(ui).changed() {
                     let d = ms.max(1000) * 1000;
                     let x = if start { Set { t: s.end() - d, d, guess: vec![], ..s.clone() } } else { Set { d, guess: vec![], ..s.clone() } };
                     self.change_set(cx, &s, &x);
@@ -563,7 +534,7 @@ impl Training {
         }
         ui.add_space(4.0);
         let pressed: std::cell::Cell<&str> = Default::default();
-        metalcore::ends(ui, |ui| {
+        ends(ui, |ui| {
             let b = ui.add(Btn::new("Add").icon("plus").arrow().tip("A set that was forgotten, or one more"));
             pop::menu(&b, |ui| {
                 if pop::menu_item(ui, "history", "One that was forgotten, right before", "N").clicked() {
@@ -614,9 +585,10 @@ impl Training {
         };
         let was = l.clone();
         ui.strong_text(if l.routine.is_empty() { "Training" } else { &l.routine });
-        ui.ent("timer", &format!("{} so far", metalcore::widgets::lanes::duration((now - l.start) as f64)));
+        ui.ent("timer", &format!("{} so far", duration((now - l.start) as f64)));
+        ui.ctx().request_repaint_after_secs(20.0);
         ui.ent("layers", &format!("{} set{}, {} kg moved", done.len(), if done.len() == 1 { "" } else { "s" }, kg(done.iter().fold(0.0, |a, s| a + s.reps as f64 * s.weight).round())));
-        metalcore::row(ui, |ui| {
+        row(ui, |ui| {
             ui.faint("Body weight");
             let mut b = l.body.unwrap_or(0.0);
             if ui.add(Num::new(&mut b).step(0.1).range(0.0, 400.0).unit("kg").tip("Starts at the last one that Mofoods knows")).changed() {
@@ -653,7 +625,7 @@ impl Training {
         let mut done = None;
         let p = Pop::quick("old-battery").wide(300.0).show(ui.ctx(), |ui| {
             ui.head("circle-help", "Is this still the same training?");
-            ui.faint(&format!("The last set was {} ago.", metalcore::widgets::lanes::duration((now - last) as f64)));
+            ui.faint(&format!("The last set was {} ago.", duration((now - last) as f64)));
             if ui.add(Btn::new("End it with the last set").wide(ui.available_width()).main()).clicked() {
                 done = Some(true);
             }
