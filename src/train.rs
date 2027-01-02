@@ -10,9 +10,9 @@ use umodo_formats::words::duration;
 use umodo_sdk::color::theme;
 use umodo_sdk::emath::{Align2, vec2};
 use umodo_sdk::kit::day_of;
-use umodo_sdk::node::Group;
+use umodo_sdk::node::{Group, Pic};
 use umodo_sdk::parts::kit::{Cell, RowDid, Rows};
-use umodo_sdk::parts::{Btn, Field, Num, Pop, TimeBox, ends, later, pop, row, scroll_y, show};
+use umodo_sdk::parts::{Btn, Field, Num, Pop, TimeBox, ends, later, pic, pop, row, scroll_y, show};
 use umodo_sdk::ui::{Id, Sense, Ui};
 use umodo_sdk::{Cx, Load};
 
@@ -301,7 +301,11 @@ impl Training {
                 ui.add_space(10.0);
             }
             row(ui, |ui| {
-                if ui.available_width() > 520.0 {
+                let shows = self.m.items.get(&todo.exercise).map(|e| e.text("picture").to_string()).filter(|p| !p.is_empty());
+                if ui.available_width() > 520.0 && let Some(f) = shows {
+                    // The exercise itself, or a video of it, which goes on as long as it is done.
+                    pic(ui, "picture", Pic::default().file(f).wide(220.0).high(150.0).films().still());
+                } else if ui.available_width() > 520.0 {
                     let (r, _) = ui.allocate_exact_size(vec2(150.0, 104.0), Sense::hover());
                     ui.painter().rect_filled(r, 8.0, t.c.raised);
                     ui.painter().icon(r.center(), &icon, 52.0, t.c.accent_2_light);

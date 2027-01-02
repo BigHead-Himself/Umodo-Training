@@ -8,7 +8,8 @@ use umodo_formats::words::{duration, hour, moment};
 use umodo_sdk::color::{Color, theme};
 use umodo_sdk::kit::{real, wall};
 use umodo_sdk::parts::kit::{Cell, Lane, LaneDid, Lanes, RowDid, Rows, Span};
-use umodo_sdk::parts::{Btn, Num, Slide, Tags, ends, later, pop, row, scroll_y, show, toggle};
+use umodo_sdk::node::Pic;
+use umodo_sdk::parts::{Btn, Num, Slide, Tags, ends, later, pic, pop, row, scroll_y, show, toggle};
 use umodo_sdk::emath::vec2;
 use umodo_sdk::ui::Ui;
 use umodo_sdk::{Area, Cx};
@@ -120,6 +121,9 @@ impl Training {
         ui.push_id("exercise", |ui| {
             if let Some(s) = later(ui, "title", e.title(), |f| f.faint("Name").wide(w)) {
                 self.m.items.set(cx, id, "title", json!(s));
+            }
+            if let Some(f) = pic(ui, "picture", Pic::default().file(e.text("picture")).icon("image").text("Picture or video").high((w * 0.6).min(260.0)).films()) {
+                self.m.items.set(cx, id, "picture", if f.is_empty() { Value::Null } else { json!(f) });
             }
             let old = e.title().to_string();
             ui.ent("biceps-flexed", "Muscles");

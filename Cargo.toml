@@ -14,14 +14,14 @@ path = "src/main.rs"
 
 [dependencies]
 # What an app is made with, and nothing that the core has already: it draws, searches, keeps and tracks.
-umodo-sdk = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "8366e3d6bdfd5afaf485cfb6c5893356775e8153" }
-umodo-formats = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "8366e3d6bdfd5afaf485cfb6c5893356775e8153" }
+umodo-sdk = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "5cb0ae6684c2918dcb97472e2dc8cb802bd1e9e2" }
+umodo-formats = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "5cb0ae6684c2918dcb97472e2dc8cb802bd1e9e2" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 jiff = { version = "1.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-umodo-try = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "8366e3d6bdfd5afaf485cfb6c5893356775e8153" }
+umodo-try = { git = "https://github.com/BigHead-Himself/Umodo-Core", rev = "5cb0ae6684c2918dcb97472e2dc8cb802bd1e9e2" }
 
 # As in Umodo-Core, so that both share what they build.
 [profile.dev]

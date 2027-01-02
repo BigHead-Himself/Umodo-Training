@@ -126,6 +126,9 @@ impl Training {
             let i = match x.kind.as_str() {
                 "exercise" => {
                     let mut i = Item::new("exercise", &x.id, x.title(), if x.text("icon").is_empty() { "dumbbell" } else { x.text("icon") }).hue(5.0).info("plan", json!(say_sets(&self.m.targets(&x.id))));
+                    if !x.text("picture").is_empty() {
+                        i = i.picture(x.text("picture"));
+                    }
                     for k in ["muscles", "load", "needs", "notes"] {
                         if !x.whole(k).is_null() {
                             i = i.info(k, x.whole(k).clone());
