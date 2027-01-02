@@ -53,4 +53,16 @@ fn a_training() {
     until(&mut q, "it is over", |q| q.says("Nobody is training"));
     let b = records(&w, "training.battery").pop().unwrap();
     assert_eq!((b["v"]["routine"].as_str(), b["v"]["day"].as_u64()), (Some("Push"), Some(2)));
+
+    // Somebody who trains can close its windows. Afterwards it ends by itself.
+    run(&mut q, "training", "start", json!({}));
+    until(&mut q, "another one has begun", |_| !w.held("training:battery").is_empty());
+    w.away(&mut q);
+    for _ in 0..4 {
+        w.second(&mut q);
+    }
+    assert!(q.shell.apps.running.contains_key("training") && !w.held("training:battery").is_empty());
+    run(&mut q, "training", "end", json!({}));
+    w.ends(&mut q, "training");
+    assert!(w.held("training:").is_empty());
 }

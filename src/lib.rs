@@ -13,11 +13,11 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use umodo_formats::time::utc_text;
 use umodo_formats::types::info::ViewKind;
-use umodo_formats::types::record::SECOND;
+use umodo_formats::types::record::{HOUR, MINUTE, SECOND};
 use umodo_sdk::explore::{Did, Explorer, Explores, InfoKind, Item, Kind, Listed, Saved, Shared, Shown, hue_of};
 use umodo_sdk::run::{App, View};
 use umodo_sdk::ui::Ui;
-use umodo_sdk::{Area, AreaKind, Command, Context, Cx, Division, Edge, How, Manifest, Panel, Run, Section};
+use umodo_sdk::{Area, AreaKind, Command, Context, Cx, Division, Edge, How, Manifest, Meanwhile, Panel, Run, Section};
 
 pub struct Training {
     pub m: Model,
@@ -27,7 +27,6 @@ pub struct Training {
     /// Areas of training, by their kind.
     kinds: BTreeMap<Area, String>,
     pub live: Option<Live>,
-    pub born: std::time::Instant,
     /// What the editor shows: the id of a thing, "session@…", "battery@…" or "<routine>#2".
     pub chosen: Option<String>,
     typed: Option<(String, std::time::Instant)>,
@@ -97,7 +96,6 @@ pub fn app() -> Box<dyn App> {
         listed: u64::MAX,
         kinds: BTreeMap::new(),
         live: None,
-        born: std::time::Instant::now(),
         chosen: None,
         typed: None,
         told: (true, true),
@@ -221,7 +219,6 @@ impl App for Training {
             commands: cmds,
             contexts,
             tips: vec!["Space starts a set, and ends it. Then just type how many it were.".into(), "Forgot a button? Press the next one anyway: the missing moment is guessed from your last trainings.".into(), "Drag an exercise to another day to move it there.".into()],
-            awake: true,
             ..Manifest::new("training", "Training", "dumbbell", 5.0, "Exercise planning and logging")
         }
     }
@@ -237,6 +234,10 @@ impl App for Training {
             && let Ok(v) = cx.call("settings", Value::Null)
         {
             self.live = serde_json::from_value(v["live"].clone()).ok().flatten();
+            // Nobody waits any more for a pause that has ended long ago.
+            if self.live.as_ref().and_then(|l: &Live| l.pause).is_some_and(|p| p.0 + p.1 < cx.clock() - MINUTE) {
+                self.told = (true, true);
+            }
         }
     }
 
@@ -259,8 +260,17 @@ impl App for Training {
     }
 
     fn beat(&mut self, cx: &mut Cx) -> Option<f64> {
+        self.live.as_ref()?;
         self.m.items.keep(cx);
         self.watch(cx)
+    }
+
+    /// Somebody who trains wants to hear when a pause is over. One that was forgotten doesn't keep the app there.
+    fn meanwhile(&mut self, cx: &mut Cx) -> Option<Meanwhile> {
+        let Some(l) = &self.live else { return Some(Meanwhile::default()) };
+        let last = [Some(l.start), l.running, l.pause.map(|p| p.0 + p.1)].into_iter().flatten().max().unwrap_or(0);
+        let busy = cx.clock() < last + 3 * HOUR;
+        Some(Meanwhile { busy, at: busy.then_some(last + 3 * HOUR), ..Default::default() })
     }
 
     fn view(&mut self, ui: &mut Ui, cx: &mut Cx, v: &View) {

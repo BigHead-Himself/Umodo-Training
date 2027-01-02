@@ -40,13 +40,6 @@ pub struct Live {
 }
 
 impl Training {
-    /// Now, with milliseconds. Where the clock is held on one moment, time goes on from there.
-    pub fn clock(&self, cx: &Cx) -> i64 {
-        let at = cx.now().at;
-        let real = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_micros() as i64);
-        if (at - real).abs() < 5 * SECOND { at } else { at + self.born.elapsed().as_micros() as i64 }
-    }
-
     pub fn keep_live(&self, cx: &mut Cx) {
         cx.beat();
         let _ = cx.call("set", json!({"name": "live", "value": self.live}));
@@ -82,7 +75,7 @@ impl Training {
             let todo = id.as_deref().map(|r| self.m.plan(r)).unwrap_or_default();
             let title = |id: &Option<String>| id.as_ref().and_then(|i| self.m.items.get(i)).map_or(String::new(), |r| r.title().to_string());
             let body = self.m.past.list(cx, "body.weight", cx.now().at - 30 * DAY, cx.now().at + 1).last().and_then(|r| r.v.as_f64());
-            self.live = Some(Live { start: self.clock(cx), routine: title(&id), regime: if same { title(&regime) } else { String::new() }, day: if same { day } else { None }, todo, body, ..Default::default() });
+            self.live = Some(Live { start: cx.clock(), routine: title(&id), regime: if same { title(&regime) } else { String::new() }, day: if same { day } else { None }, todo, body, ..Default::default() });
             self.keep_live(cx);
         }
         // The small window with the clock is enough.
@@ -116,7 +109,7 @@ impl Training {
         if self.live.is_none() {
             return self.begin(cx, None);
         }
-        let now = self.clock(cx);
+        let now = cx.clock();
         let l = self.live.clone().unwrap_or_default();
         let Some(todo) = l.todo.get(l.at).cloned() else { return cx.toast("dumbbell", "Choose an exercise first") };
         // The set before was never ended: it did its usual pause ago.
@@ -133,7 +126,7 @@ impl Training {
     }
 
     pub fn press_end(&mut self, cx: &mut Cx) {
-        let now = self.clock(cx);
+        let now = cx.clock();
         let Some(l) = self.live.clone() else { return };
         let Some(todo) = l.todo.get(l.at).cloned() else { return cx.toast("dumbbell", "Choose an exercise first") };
         let title = self.title(&todo.exercise);
@@ -238,7 +231,7 @@ impl Training {
 
     /// Sounds and messages while a pause runs out, and the contexts of the battery. When the next one is due.
     pub fn watch(&mut self, cx: &mut Cx) -> Option<f64> {
-        let now = self.clock(cx);
+        let now = cx.clock();
         let l = self.live.as_ref()?;
         let mut next = None;
         if l.running.is_some() {
@@ -356,7 +349,7 @@ impl Training {
                     self.change_set(cx, s, &x);
                 } else if let Some(v) = v {
                     // Typed in a row to come: a set that was forgotten, which was right before.
-                    let now = self.clock(cx);
+                    let now = cx.clock();
                     let tension = self.m.usual_tension(cx, title, if c == 2 { v as u32 } else { 10 });
                     let from = (now - tension).max(done.last().map_or(0, |s| s.end() + SECOND));
                     self.finish(cx, from, from + tension, &["t", "d"]);
@@ -465,7 +458,7 @@ impl Training {
             });
             return;
         };
-        let now = self.clock(cx);
+        let now = cx.clock();
         let todo = l.todo.get(l.at).cloned().unwrap_or_default();
         let title = self.title(&todo.exercise);
         let done: Vec<Set> = self.done(cx).into_iter().filter(|s| s.exercise == title).collect();
@@ -558,7 +551,7 @@ impl Training {
     }
 
     pub fn forgotten(&mut self, cx: &mut Cx) {
-        let now = self.clock(cx);
+        let now = cx.clock();
         let Some(l) = self.live.clone() else { return };
         let title = l.todo.get(l.at).map_or(String::new(), |t| self.title(&t.exercise));
         let long = self.m.usual_tension(cx, &title, 10);
@@ -577,7 +570,7 @@ impl Training {
     }
 
     pub fn battery_panel(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let now = self.clock(cx);
+        let now = cx.clock();
         let done = self.done(cx);
         let Some(mut l) = self.live.clone() else {
             ui.faint("Nobody is training.");
@@ -616,7 +609,7 @@ impl Training {
 
     /// No set for a long time: whether that is still the same battery.
     pub fn ask_old(&mut self, ui: &mut Ui, cx: &mut Cx) {
-        let now = self.clock(cx);
+        let now = cx.clock();
         let Some(l) = &self.live else { return };
         let last = self.done(cx).last().map_or(l.start, |s| s.end());
         if l.running.is_some() || now - last < 90 * MINUTE || self.asked == last {
